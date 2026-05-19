@@ -44,12 +44,17 @@ export class UrlController {
   static async redirect(req: Request, res: Response): Promise<void> {
     try {
       const { code } = req.params;
-      const ip = req.ip || req.socket.remoteAddress || 'unknown';
-      const ipHash = crypto.createHash('sha256').update(ip).digest('hex');
+      const ipRaw = req.ip || req.socket.remoteAddress || 'unknown';
+      const ip = Array.isArray(ipRaw) ? ipRaw[0] : ipRaw;
+      const ipHash = crypto.createHash('sha256').update(ip as string).digest('hex');
       const userAgent = req.get('User-Agent') || 'unknown';
       const country = req.get('cf-ipcountry') || 'unknown'; // Example for Cloudflare
 
-      const originalUrl = await UrlService.getOriginalUrl(code, ipHash, userAgent, country);
+      const codeStr = code as string;
+      const userAgentStr = userAgent as string;
+      const countryStr = country as string;
+
+      const originalUrl = await UrlService.getOriginalUrl(codeStr, ipHash, userAgentStr, countryStr);
 
       if (originalUrl) {
         res.redirect(301, originalUrl);
@@ -65,8 +70,9 @@ export class UrlController {
   static async getAnalytics(req: Request, res: Response): Promise<void> {
     try {
       const { code } = req.params;
+      const codeStr = code as string;
       const url = await db.url.findUnique({
-        where: { id: code },
+        where: { id: codeStr },
         include: {
           _count: {
             select: { clickEvents: true }
@@ -83,14 +89,14 @@ export class UrlController {
       const clicksByDate = await db.$queryRaw`
         SELECT DATE_TRUNC('day', "timestamp") as date, COUNT(*) as count
         FROM "ClickEvent"
-        WHERE "urlId" = ${code}
+        WHERE "urlId" = ${codeStr}
         GROUP BY DATE_TRUNC('day', "timestamp")
         ORDER BY date ASC;
       `;
 
       res.json({
         url,
-        totalClicks: url._count.clickEvents,
+        totalClicks: (url as any)._count?.clickEvents || 0,
         clicksByDate
       });
     } catch (error) {
